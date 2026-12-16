@@ -882,7 +882,8 @@ void buttons_page_text(char *out, size_t size) {
         const char *t = button_text(d);
 
         if (!t || !t[0]) continue;
-        n += snprintf(out + n, size - n, "%sF%d %s", n ? ", " : "", i + 1, t);
+        /* a dark button (a Mail modem not on this radio) is said so, as a press on it says */
+        n += snprintf(out + n, size - n, "%sF%d %s%s", n ? ", " : "", i + 1, t, d->disabled ? ", unavailable" : "");
     }
 }
 
