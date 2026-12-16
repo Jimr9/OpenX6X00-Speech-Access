@@ -6,6 +6,7 @@
 #include "../boot_cw.h"
 #include "kbd_devices.h"
 #include "apps_list.h"
+#include "../voice_readouts.h"
 
 #include <algorithm>
 #include <chrono>
@@ -1283,6 +1284,20 @@ std::string SettingsManager::apps_hidden_validate(const std::string &val) {
     char out[APPS_HIDDEN_LEN];
 
     apps_hidden_format(apps_hidden_parse(val.c_str()), out, sizeof(out));
+    return out;
+}
+
+std::string SettingsManager::voice_read_power_validate(const std::string &val) {
+    char out[128];
+
+    readout_clean(READOUT_POWER, val.c_str(), out, sizeof(out));
+    return out;
+}
+
+std::string SettingsManager::voice_read_band_validate(const std::string &val) {
+    char out[128];
+
+    readout_clean(READOUT_BAND, val.c_str(), out, sizeof(out));
     return out;
 }
 

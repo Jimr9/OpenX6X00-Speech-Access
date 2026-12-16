@@ -11,6 +11,7 @@
 #include "board.h"
 #include "voice.h"
 #include "voice_focus.h"
+#include "voice_readouts.h"
 #include "bootmenu.h"
 
 #include "dsp.h"
@@ -3954,6 +3955,100 @@ static void make_startup_card() {
     card_end(row);
 }
 
+/* Readouts (voice_readouts.h): a card for each, a row for each place in the order ("Power tap 1st") with a dropdown
+ * of the items and Nothing. An item chosen that another place has already changes places with what this one had, so
+ * each is said once; the order is kept without the Nothings. Reset puts the default back */
+static const char *ro_ordinal[READOUT_MAX] = {"1st", "2nd", "3rd", "4th", "5th", "6th", "7th", "8th"};
+static const char *ro_name[READOUT_N]      = {"Power tap", "Band change"};
+
+static struct {
+    lv_obj_t *dd[READOUT_MAX];
+    int       item[READOUT_MAX];    /* -1 Nothing */
+} ro_ui[READOUT_N];
+
+static ParamText &ro_param(readout_t r) {
+    return r == READOUT_POWER ? cfg_sm.p_voice_read_power : cfg_sm.p_voice_read_band;
+}
+
+static void ro_save(readout_t r) {
+    int  items[READOUT_MAX], n = 0;
+    char text[128];
+
+    for (int s = 0; s < readout_items(r); s++) {
+        if (ro_ui[r].item[s] >= 0) items[n++] = ro_ui[r].item[s];
+    }
+    readout_format(r, items, n, text, sizeof(text));
+    ro_param(r).set(text);
+}
+
+static void ro_load(readout_t r) {
+    int items[READOUT_MAX];
+    int n = readout_get(r, items);
+
+    for (int s = 0; s < readout_items(r); s++) {
+        ro_ui[r].item[s] = s < n ? items[s] : -1;
+        if (ro_ui[r].dd[s]) lv_dropdown_set_selected(ro_ui[r].dd[s], ro_ui[r].item[s] + 1);
+    }
+}
+
+static void ro_choice_cb(lv_event_t *e) {
+    int       code = (int)(intptr_t)lv_event_get_user_data(e);
+    readout_t r    = (readout_t)(code / READOUT_MAX);
+    int       slot = code % READOUT_MAX;
+    int       now  = (int)lv_dropdown_get_selected(lv_event_get_target(e)) - 1;
+    int       was  = ro_ui[r].item[slot];
+
+    if (now == was) return;
+    ro_ui[r].item[slot] = now;
+    for (int s = 0; s < readout_items(r); s++) {
+        if (s == slot || now < 0 || ro_ui[r].item[s] != now) continue;
+        ro_ui[r].item[s] = was;
+        lv_dropdown_set_selected(ro_ui[r].dd[s], was + 1);
+        voice_say_text_fmt("%s %s, %s. %s now %s", ro_name[r], ro_ordinal[slot], readout_label(r, now),
+                           was < 0 ? "Nothing" : readout_label(r, was), ro_ordinal[s]);
+        break;
+    }
+    ro_save(r);
+}
+
+static void ro_reset_cb(lv_event_t *e) {
+    readout_t r = (readout_t)(intptr_t)lv_event_get_user_data(e);
+
+    ro_param(r).set(readout_default(r));
+    ro_load(r);
+    voice_say_text_fmt("%s, back to the default order", ro_name[r]);
+}
+
+static void make_readout_card(readout_t r, const char *title) {
+    static char options[READOUT_N][READOUT_MAX * 24];
+    char        label[32];
+    uint8_t     row = card_begin(title);
+
+    snprintf(options[r], sizeof(options[r]), "Nothing");
+    for (int i = 0; i < readout_items(r); i++) {
+        size_t o = strlen(options[r]);
+
+        snprintf(options[r] + o, sizeof(options[r]) - o, "\n%s", readout_label(r, i));
+    }
+    memset(ro_ui[r].dd, 0, sizeof(ro_ui[r].dd));
+    ro_load(r);
+    for (int s = 0; s < readout_items(r); s++) {
+        snprintf(label, sizeof(label), "%s %s", ro_name[r], ro_ordinal[s]);
+        wl_row_label(row, label);
+        ro_ui[r].dd[s] = row_choice(row, 1, 3, SMALL_3, options[r], ro_ui[r].item[s] + 1, ro_choice_cb,
+                                    (void *)(intptr_t)(r * READOUT_MAX + s));
+        row++;
+    }
+    snprintf(label, sizeof(label), "%s order", ro_name[r]);
+    wl_row_label(row, label);
+    lv_obj_t *reset = wl_button(row, "Reset to default", ro_reset_cb);
+
+    lv_obj_remove_event_cb(reset, ro_reset_cb);
+    lv_obj_add_event_cb(reset, ro_reset_cb, LV_EVENT_CLICKED, (void *)(intptr_t)r);
+    row++;
+    card_end(row);
+}
+
 static void make_voice_page() {
     static char voices[VOICES_NUM * 24];
 
@@ -3997,6 +4092,8 @@ static void make_voice_page() {
     row = make_param_slider(row, "Tuning delay", &voice_fdelay_slider);
     row = make_param_slider(row, "Name repeats", &voice_repeat_slider);
     card_end(row);
+    make_readout_card(READOUT_POWER, "POWER TAP READS");
+    make_readout_card(READOUT_BAND, "BAND CHANGE READS");
     make_startup_card();
 }
 

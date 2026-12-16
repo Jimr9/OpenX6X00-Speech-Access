@@ -267,6 +267,16 @@ float cfg_pwr_xvtr_get(void) {
     return cfg_sm.pwr_xvtr_.load();
 }
 
+void cfg_band_name(int32_t freq, char *buf, size_t size) {
+    BandInfoLoadResult b = BandsTable::get_by_freq(static_cast<uint32_t>(freq));
+
+    if (b.rc == SUCCESS && b.value.id != BAND_UNDEFINED) {
+        snprintf(buf, size, "%s", b.value.name.c_str());
+    } else if (size) {
+        buf[0] = '\0';
+    }
+}
+
 void cfg_transverter_name(int32_t freq, char *buf, size_t size) {
     BandInfoLoadResult b     = BandsTable::get_by_freq(static_cast<uint32_t>(freq));
     bool               first = cfg_sm.p_transverter_0_shift.get() && freq >= cfg_sm.p_transverter_0_from.get() &&

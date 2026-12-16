@@ -28,6 +28,7 @@
 
 #include "../board.h"
 #include "../kbd_layout.h"
+#include "../voice_readouts.h"
 #include "../wspr/wspr_hop.h"
 #include "../radio_types.h"
 #include "../common/math.h"
@@ -574,6 +575,12 @@ class SettingsManager {
     // What the CW decoder, RTTY, PSK, Olivia and JTTY receive, read aloud (voice_text.c)
     Parameter<int32_t> p_voice_read_text{"voice_read_text", true, 0, 1,
         StorageType::GLOBAL, pending_writes_, &global_params_};
+    // Readouts (Settings > Voice, voice_readouts.h): what a tap of the power key on the main screen and a band change
+    // say, and in what order, as the items' keys with commas between; "" says nothing
+    Parameter<std::string> p_voice_read_power{"voice_read_power", readout_default(READOUT_POWER),
+        voice_read_power_validate, StorageType::GLOBAL, pending_writes_, {}, &global_params_};
+    Parameter<std::string> p_voice_read_band{"voice_read_band", readout_default(READOUT_BAND),
+        voice_read_band_validate, StorageType::GLOBAL, pending_writes_, {}, &global_params_};
 
     // SWR scan
     Parameter<int32_t> p_swrscan_linear{"swrscan_linear", true, 0, 1,
@@ -1292,6 +1299,9 @@ class SettingsManager {
     static std::string kbd_dev_volume_validate(const std::string &val);
     // The hidden apps as p_apps_hidden keeps them: the names apps_list.c knows, in its order. Pure function
     static std::string apps_hidden_validate(const std::string &val);
+    // A readout's items as p_voice_read_power and p_voice_read_band keep them (readout_clean). Pure functions
+    static std::string voice_read_power_validate(const std::string &val);
+    static std::string voice_read_band_validate(const std::string &val);
 
     // Filter category of a mode (SSB/AM/FM/CW; unknown/default -> SSB).
     enum class FilterMode {

@@ -98,6 +98,7 @@
 #include "button_bar.h"
 #include "recorder.h"
 #include "cfg/cfg_api.h"
+#include "voice_readouts.h"
 #include "walkie.h"
 #include "cfg/memory.h"
 #include "knob_info.h"
@@ -496,6 +497,32 @@ static void voice_mode_now(char *out, size_t size) {
 
 static void say_band(void);
 
+/* The band at freq in words: "20 meters", "C B band C" (the band list's CB A-D between 12 and 10 m, which the ADIF
+ * table has no name for), another band list name as it is; "" off the bands */
+static void band_words(int32_t freq, char *buf, size_t size) {
+    const char *adif = ft8_udp_band_name(freq);
+    char        name[32];
+    size_t      n;
+
+    if (adif && adif[0]) {
+        snprintf(name, sizeof(name), "%s", adif);
+    } else {
+        cfg_band_name(freq, name, sizeof(name));
+    }
+    n = strlen(name);
+    if (n == 0) {
+        buf[0] = '\0';
+    } else if (strncmp(name, "CB ", 3) == 0) {
+        snprintf(buf, size, "C B band %s", name + 3);
+    } else if (strcmp(name, "CB") == 0) {
+        snprintf(buf, size, "C B band");
+    } else if (name[n - 1] == 'm' && n > 1 && name[n - 2] >= '0' && name[n - 2] <= '9') {
+        snprintf(buf, size, "%.*s meters", (int)(n - 1), name);
+    } else {
+        snprintf(buf, size, "%s", name);
+    }
+}
+
 /* The power key's tap with speech on: the open window's text, or on the main screen where the radio is ("14.074, U S B,
  * VFO A, 20 meters, 10:42, battery 80 percent"). A blind operator has no use for the screen off/on it does otherwise */
 static void say_screen(void) {
@@ -509,34 +536,69 @@ static void say_screen(void) {
         return;
     }
 
-    char        f[32], m[32], t[16], bat[48] = "", band[32] = "";
-    const char *l = info_params_vfo_label_get();
-    const char *bn = ft8_udp_band_name(cparam_i_get(cfg_fg_freq));
-    time_t      now = time(NULL);
-    struct tm   tm;
-    float       ext, volts;
-    uint8_t     cap;
-    bool        charge;
+    /* The items Settings > Voice > POWER TAP READS chose, in its order (voice_readouts.h); battery, dial locked and
+     * the WiFi address only when there is one to say */
+    int     items[READOUT_MAX];
+    int     n = readout_get(READOUT_POWER, items);
+    char    out[512] = "";
+    int32_t freq     = cparam_i_get(cfg_fg_freq);
 
-    voice_freq_text(cparam_i_get(cfg_fg_freq), f, sizeof(f));
-    voice_mode_text(channels_mode_name(cparam_i_get(cfg_cur_mode)), m, sizeof(m));
-    localtime_r(&now, &tm);
-    clock_hm(&tm, t, sizeof(t));
-    clock_power_get(&ext, &volts, &cap, &charge);
-    if (volts > 0.0f) {
-        snprintf(bat, sizeof(bat), ", battery %u percent%s", (unsigned)cap, charge ? ", charging" : "");
+    for (int k = 0; k < n; k++) {
+        char part[128] = "";
+
+        switch (items[k]) {
+            case RO_POWER_FREQ:
+                voice_freq_text(freq, part, sizeof(part));
+                break;
+            case RO_POWER_MODE:
+                voice_mode_text(channels_mode_name(cparam_i_get(cfg_cur_mode)), part, sizeof(part));
+                break;
+            case RO_POWER_VFO: {
+                const char *l = info_params_vfo_label_get();
+
+                snprintf(part, sizeof(part), "%s%s", strncmp(l, "SPL-", 4) == 0 ? "Split " : "VFO ", l + 4);
+                break;
+            }
+            case RO_POWER_BAND:
+                band_words(freq, part, sizeof(part));
+                break;
+            case RO_POWER_TIME: {
+                time_t    now = time(NULL);
+                struct tm tm;
+
+                localtime_r(&now, &tm);
+                clock_hm(&tm, part, sizeof(part));
+                break;
+            }
+            case RO_POWER_BATTERY: {
+                float   ext, volts;
+                uint8_t cap;
+                bool    charge;
+
+                clock_power_get(&ext, &volts, &cap, &charge);
+                if (volts > 0.0f) {
+                    snprintf(part, sizeof(part), "battery %u percent%s", (unsigned)cap, charge ? ", charging" : "");
+                }
+                break;
+            }
+            case RO_POWER_LOCK:
+                if (subject_i_get(freq_lock)) snprintf(part, sizeof(part), "dial locked");
+                break;
+            case RO_POWER_WIFI: {
+                char ipt[80];
+
+                voice_ip_text(ipt, sizeof(ipt));
+                if (ipt[0]) snprintf(part, sizeof(part), "WiFi address %s", ipt);
+                break;
+            }
+        }
+        if (part[0]) {
+            size_t o = strlen(out);
+
+            snprintf(out + o, sizeof(out) - o, "%s%s", o ? ", " : "", part);
+        }
     }
-    if (bn && bn[0]) {
-        size_t n = strlen(bn);
-
-        if (bn[n - 1] == 'm') snprintf(band, sizeof(band), ", %.*s meters", (int)(n - 1), bn);
-    }
-    char ipt[80], addr[96] = "";
-
-    voice_ip_text(ipt, sizeof(ipt));
-    if (ipt[0]) snprintf(addr, sizeof(addr), ", WiFi address %s", ipt);
-    voice_say_text_fmt("%s, %s, %s%s%s, %s%s%s%s%s%s", f, m, strncmp(l, "SPL-", 4) == 0 ? "Split " : "VFO ", l + 4,
-                       band, t, bat, subject_i_get(freq_lock) ? ", dial locked" : "", addr, tail[0] ? ". " : "", tail);
+    if (out[0] || tail[0]) voice_say_text_fmt("%s%s%s", out, out[0] && tail[0] ? ". " : "", tail);
 }
 
 /* "VFO-B" said "VFO B, 14.074", "SPL-A" "Split A, ..." */
@@ -612,22 +674,25 @@ static bool toggle_cparam(ComputedParamInt *p) {
 /* Spoken feedback: "20 meters, 14.074, U S B", the band the radio is on now */
 static void say_band(void) {
         int32_t     freq = cparam_i_get(cfg_fg_freq);
-        const char *band = ft8_udp_band_name(freq);
-        char        f[32], m[32], b[32];
+        int         items[READOUT_MAX];
+        int         n = readout_get(READOUT_BAND, items);     /* Settings > Voice > BAND CHANGE READS */
+        char        out[256] = "";
 
-        voice_freq_text(freq, f, sizeof(f));
-        voice_mode_now(m, sizeof(m));
-        b[0] = '\0';
-        if (band && band[0]) {
-            size_t n = strlen(band);
+        for (int k = 0; k < n; k++) {
+            char part[64] = "";
 
-            if (band[n - 1] == 'm' && n < sizeof(b)) {
-                snprintf(b, sizeof(b), "%.*s meters, ", (int)(n - 1), band);
-            } else {
-                snprintf(b, sizeof(b), "%s, ", band);
+            switch (items[k]) {
+                case RO_BAND_BAND: band_words(freq, part, sizeof(part)); break;
+                case RO_BAND_FREQ: voice_freq_text(freq, part, sizeof(part)); break;
+                case RO_BAND_MODE: voice_mode_now(part, sizeof(part)); break;
+            }
+            if (part[0]) {
+                size_t o = strlen(out);
+
+                snprintf(out + o, sizeof(out) - o, "%s%s", o ? ", " : "", part);
             }
         }
-        voice_say_text_fmt("%s%s, %s", b, f, m);
+        if (out[0]) voice_say_text_fmt("%s", out);
 }
 
 static void band_step(bool up) {
