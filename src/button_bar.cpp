@@ -966,7 +966,8 @@ static void say_page(buttons_page_t *page) {
             const char *t = button_text(d);
 
             if (!t || !t[0]) continue;
-            n2 += snprintf(s2 + n2, sizeof(s2) - n2, "%s F%d %s", i == 1 ? "." : ",", i + 1, t);
+            n2 += snprintf(s2 + n2, sizeof(s2) - n2, "%s F%d %s%s", i == 1 ? "." : ",", i + 1, t,
+                           d->disabled ? ", unavailable" : "");
         }
         (void)s;
         if (voice_focus_hint_waiting()) {
