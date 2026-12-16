@@ -5978,7 +5978,10 @@ static void upd_timer_cb(lv_timer_t *t) {
             snprintf(s, sizeof(s), "Finishing...");
         }
         upd_show(s);
-        int quarter = (!strcmp(step, "download") && total > 0) ? (int)(got * 4 / total) : 0;
+        /* Speech: the download, the check and the install each say every quarter, so a long step is not silent
+         * (the install of 367 files took a minute with only "0 of 367" said). The screen keeps the counts */
+        bool counted = !strcmp(step, "download") || !strcmp(step, "verify") || !strcmp(step, "install");
+        int  quarter = (counted && total > 0) ? (int)(got * 4 / total) : 0;
         if (strcmp(step, last_step)) {
             /* Speech: "Finishing..." only after this install's files; the last update's "done" is still in the
              * progress file (on DATA) as the next download begins, and was said then */
@@ -5986,10 +5989,16 @@ static void upd_timer_cb(lv_timer_t *t) {
 
             snprintf(last_step, sizeof(last_step), "%s", step);
             last_quarter = 0;
-            if (strcmp(step, "download") && !stale) voice_say_text_fmt("%s", s);
+            if (!strcmp(step, "install")) {
+                voice_say_text_fmt("Installing %ld files", total);     /* not "0 of 367": it sounded stuck */
+            } else if (strcmp(step, "download") && !stale) {
+                voice_say_text_fmt("%s", s);
+            }
         } else if (quarter > last_quarter && quarter < 4) {
             last_quarter = quarter;
-            voice_say_text_fmt("Downloaded %d percent", quarter * 25);
+            if (!strcmp(step, "download")) voice_say_text_fmt("Downloaded %d percent", quarter * 25);
+            else if (!strcmp(step, "verify")) voice_say_text_fmt("Checking, %d percent", quarter * 25);
+            else voice_say_text_fmt("Installing, %d percent", quarter * 25);
         }
     }
     fclose(f);
